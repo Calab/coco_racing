@@ -5,7 +5,7 @@ import socket, subprocess, sys, time, zlib, struct, re
 out = sys.argv[1]; wait = float(sys.argv[2]) if len(sys.argv) > 2 else 6
 import random; PORT = random.randint(30000,60000)
 p = subprocess.Popen(["xroar","-ui","null","-ao","null","-machine","cocous","-gdb","-gdb-port",str(PORT),
-    "-load-fd0","build/race.dsk","-type",'LOADM"RACE":EXEC\r'], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    "-load-fd0","build/RACER.DSK","-type",'LOADM"RACER":EXEC\r'], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 def cs(d): return sum(d.encode()) & 255
 s = None
 for _ in range(50):

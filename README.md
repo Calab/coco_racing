@@ -19,19 +19,21 @@ A Color Computer with at least 32K of memory and a disk system, or an emulator s
 
 ## How to play
 
-Download the disk image from `build/race.dsk`. Mount it in your drive or emulator, then type:
+Download the disk image from `build/RACER.DSK`. Mount it in your drive or emulator, then type:
 
 ```
-LOADM"RACE":EXEC
+LOADM"RACER":EXEC
 ```
 
 ### Menu
 
-| Action | Control |
-| --- | --- |
-| Choose a setting | Up / Down |
-| Change it | Left / Right |
-| Start the race | Enter or joystick fire button |
+| Action | Keyboard | Right joystick |
+| --- | --- | --- |
+| Choose laps or track | Up / Down | Push up or down |
+| Change it | Left / Right | Push left or right |
+| Start the race | Enter or Space | Button |
+
+How you start decides how you drive: press Enter or Space to race with the keyboard, or a joystick button to race with the joystick.
 
 ### Driving
 
@@ -39,7 +41,7 @@ LOADM"RACE":EXEC
 | --- | --- | --- |
 | Accelerate | Up arrow or I | Push up, or button 1 |
 | Brake | Down arrow or K | Pull down, or button 2 |
-| Steer | Left / Right arrows, or J / L | Push left or right |
+| Steer | Left / Right arrows, or J / L | Push left or right (further turns faster) |
 | Back to the menu | Break | |
 
 ### Tips
@@ -56,6 +58,6 @@ You only need this if you want to change the game. Install Python 3, [LWTOOLS](h
 ./build.sh
 ```
 
-This creates a fresh `build/race.dsk`.
+This creates a fresh `build/RACER.DSK`.
 
 The cars, rocks, signs and other graphics are plain text files in the `assets` folder, so you can redraw them in any text editor. See [assets/README.txt](assets/README.txt) for how they work.

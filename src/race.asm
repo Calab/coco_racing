@@ -110,7 +110,6 @@ tmpn    equ     $2053
 tkc     equ     $2054   ; word  tick counter (test builds)
 vsc     equ     $2056   ; vsyncs counted since the last page flip
 fin     equ     $2046   ; byte  row lies on the start/finish line
-chk     equ     $2047   ; byte  checkerboard phase
 done    equ     $2078   ; byte  last lap finished: coasting to a stop
 NCARS   equ     4
 NOBS    equ     6
@@ -135,6 +134,10 @@ sm      equ     $20D2
 tlat    equ     $20D3   ; object being projected: lateral position
 tkind   equ     $20D4   ;   and kind (0,1 car 2 rock 3 oil 4 post 5 sign)
 jturn   equ     $20D6   ; word  joystick turn rate
+prevj   equ     $20D8   ; stick directions held on the last menu frame
+jarm    equ     $20D9   ; menu: frames the stick has been centred (ignored until ARMT)
+jcand   equ     $20DA   ; menu: latest stick direction
+jheld   equ     $20DB   ; menu: and how long it has stayed the same
 tbase   equ     $20BC   ; word  sprite table of the object being drawn
 tslip   equ     $20BE   ; oil slick: frames of no steering
 tsdir   equ     $20BF   ; slide direction (signed px per frame)
@@ -156,6 +159,8 @@ tside   equ     $20BB   ; 0 = burst on the left of the car, 1 = right
 vcnt    equ     $2040   ; word vsync counter (NOVS test builds)
 
 TURN    equ     560     ; heading change per frame while steering (8.8 px)
+ARMT    equ     30      ; menu: stick must rest centred this many frames before it counts
+HOLDT   equ     4       ; menu: and hold a new direction this many frames
 JDEAD   equ     4       ; joystick steering: ignored this close to centre (0..63, centre 32)
 JFULL   equ     24      ; this far past the dead zone gives the full turn rate
 ACC     equ     9
@@ -427,8 +432,6 @@ InitGame
         clr     <tfrm
         ldd     #0
         std     <ttot
-        lda     #$F0
-        sta     <chk
         ldd     <trkn           ; start just behind the line
         subd    #8
         std     <line
@@ -1193,7 +1196,7 @@ fi6     lda     <rating
         ldu     #$0400+13*32+16
         jsr     Print
         ldx     #SPRESS
-        ldu     #$0400+15*32+10
+        ldu     #$0400+15*32+6
         jsr     Print
         jsr     SetText
         lda     #120            ; two seconds before keys count
@@ -1219,7 +1222,7 @@ STIME   fcc     "TIME"
         fcb     0
 SRAT    fcc     "RATING"
         fcb     0
-SPRESS  fcc     "PRESS ENTER"
+SPRESS  fcc     "PRESS ENTER OR FIRE"
         fcb     0
 RNAMES  fcc     " GOLD"
         fcb     0,0,0,0,0,0,0
@@ -1259,6 +1262,10 @@ mcl     std     ,x++
         clr     <msel
         lda     #$FF
         sta     <prevk          ; ignore keys already held
+        clr     <prevj
+        clr     <jarm           ; the stick has to prove itself again
+        clr     <jcand
+        clr     <jheld
         lda     #1
         sta     <mdr
 mloop   tst     <mdr            ; redraw only when something changed (no tearing)
@@ -1267,40 +1274,42 @@ mloop   tst     <mdr            ; redraw only when something changed (no tearing
         jsr     DrawMenu
 mw        jsr     Wait1VS
         jsr     ReadKeys
-        lda     $FF00           ; joystick fire also starts
+        lda     <keys           ; ENTER or SPACE starts a keyboard race
+        bita    #$10
+        beq     mk0
+        clr     <ctl
+        rts
+mk0     lda     $FF00           ; a joystick button starts a joystick race
         anda    #3
         cmpa    #3
         beq     mk1
-        lda     <keys
-        ora     #$10
-        sta     <keys
+        lda     #1
+        sta     <ctl
+        rts
 mk1     ldb     <prevk
         comb
         andb    <keys           ; B = keys newly pressed
         lda     <keys
         sta     <prevk
-        bitb    #$10
-        bne     mdone
+        pshs    b
+        jsr     MenuStick       ; A = direction the stick is held
+        ldb     <prevj
+        sta     <prevj
+        comb
+        pshs    b
+        anda    ,s+             ; A = newly pushed
+        ora     ,s+
+        tfr     a,b
         tfr     b,a
         anda    #$0F
         beq     mk1b
         lda     #1
         sta     <mdr
-mk1b    bitb    #4              ; up
-        beq     mk2
-        lda     <msel
-        bne     mk2a
-        lda     #3
-mk2a    deca
-        sta     <msel
-mk2     bitb    #8              ; down
+mk1b    bitb    #$0C            ; up or down: swap between laps and track
         beq     mk3
         lda     <msel
-        inca
-        cmpa    #3
-        blo     mk2b
-        clra
-mk2b    sta     <msel
+        eora    #1
+        sta     <msel
 mk3     bitb    #1              ; left
         beq     mk4
         clr     <dirv
@@ -1313,15 +1322,61 @@ mk4     bitb    #2              ; right
         sta     <dirv
         jsr     MenuChg
         lbra    mloop
-mdone   rts
+; right stick as menu directions -> A (same bits as <keys); needs a firm push.
+; The CoCo cannot tell whether a stick is plugged in and an empty port reads
+; anything, so: nothing counts until it has rested centred, then only steady values.
+MenuStick
+        lda     $FF01           ; X axis
+        anda    #$F7
+        sta     $FF01
+        lda     $FF03
+        anda    #$F7
+        sta     $FF03
+        jsr     JoyAxis
+        clrb
+        cmpa    #16
+        bhs     ms1
+        ldb     #1
+ms1     cmpa    #48
+        bls     ms2
+        ldb     #2
+ms2     pshs    b
+        lda     $FF01           ; Y axis
+        ora     #8
+        sta     $FF01
+        jsr     JoyAxis
+        puls    b
+        cmpa    #16
+        bhs     ms3
+        ldb     #4
+ms3     cmpa    #48
+        bls     ms4
+        ldb     #8
+ms4     lda     $FF01
+        anda    #$F7
+        sta     $FF01
+        tfr     b,a
+        ldb     <jarm
+        cmpb    #ARMT
+        bhs     mf1
+        inc     <jarm
+        tsta                    ; still centred?
+        beq     mf0
+        clr     <jarm
+mf0     clra
+        rts
+mf1     cmpa    <jcand
+        beq     mf2
+        sta     <jcand
+        clr     <jheld
+mf2     ldb     <jheld
+        cmpb    #HOLDT-1
+        bhs     mf3
+        inc     <jheld
+        lda     <prevj          ; not steady yet: no change
+mf3     rts
 
 MenuChg lda     <msel
-        bne     mc1
-        lda     <ctl
-        eora    #1
-        sta     <ctl
-        rts
-mc1     deca
         bne     mc2
         lda     <lapsel
         bsr     Cyc3
@@ -1361,32 +1416,23 @@ DrawMenu
 dmc     std     ,x++
         cmpx    #$0600
         bne     dmc
-        ldx     #SCTL
-        ldu     #$0400+9*32+7
-        jsr     Print
-        ldx     #SKBD
-        tst     <ctl
-        beq     dmc1
-        ldx     #SJOY
-dmc1    ldu     #$0400+9*32+18
-        jsr     Print
         ldx     #SLAPS
-        ldu     #$0400+10*32+11
+        ldu     #$0400+9*32+11
         jsr     Print
         ldx     #LAPCH
         ldb     <lapsel
         lda     b,x
         adda    #$40
-        sta     $0400+10*32+18
+        sta     $0400+9*32+18
         ldx     #STRK
-        ldu     #$0400+11*32+10
+        ldu     #$0400+10*32+10
         jsr     Print
         lda     <trksel
         ldb     #9
         mul
         ldx     #TNAMES
         abx
-        ldu     #$0400+11*32+18
+        ldu     #$0400+10*32+18
         jsr     Print
         lda     <msel
         ldb     #32
@@ -1396,23 +1442,20 @@ dmc1    ldu     #$0400+9*32+18
         lda     #$7E            ; '>'
         sta     ,x
         ldx     #SH1
-        ldu     #$0400+13*32+4
+        ldu     #$0400+12*32+4
         jsr     Print
         ldx     #SH2
-        ldu     #$0400+14*32+4
+        ldu     #$0400+13*32+4
         jsr     Print
         ldx     #SH3
-        ldu     #$0400+15*32+4
+        ldu     #$0400+14*32+3
+        jsr     Print
+        ldx     #SH4
+        ldu     #$0400+15*32+3
         jsr     Print
         rts
 
 STITLE  fcc     "COCO RACER"
-        fcb     0
-SCTL    fcc     "CONTROLS"
-        fcb     0
-SKBD    fcc     "KEYBOARD"
-        fcb     0
-SJOY    fcc     "JOYSTICK"
         fcb     0
 SLAPS   fcc     "LAPS"
         fcb     0
@@ -1422,7 +1465,9 @@ SH1     fcc     "UP/DOWN  CHOOSE"
         fcb     0
 SH2     fcc     "LEFT/RIGHT  CHANGE"
         fcb     0
-SH3     fcc     "ENTER OR FIRE  START"
+SH3     fcc     "ENTER  KEYBOARD RACE"
+        fcb     0
+SH4     fcc     "FIRE   JOYSTICK RACE"
         fcb     0
 LAPCH   fcc     "135"
 LAPV    fcb     1,3,5
@@ -2621,9 +2666,8 @@ dr8     sta     <pGrass
         TICK
         tst     <fin            ; start/finish checkerboard
         beq     drf1
-        lda     <chk
-        eora    #$FF
-        sta     <chk
+        lda     <dith           ; colour fixed per screen row, so it cannot flip between frames
+        eora    #$F0
         sta     <spat
         jsr     SpanX
 drf1    tst     <dashf
@@ -2677,9 +2721,8 @@ drslow  ldb     ,x
         TICK
         tst     <fin            ; start/finish checkerboard
         beq     dr8b
-        lda     <chk
-        eora    #$FF
-        sta     <chk
+        lda     <dith           ; colour fixed per screen row, so it cannot flip between frames
+        eora    #$F0
         sta     <spat
         jsr     SpanX
         TICK

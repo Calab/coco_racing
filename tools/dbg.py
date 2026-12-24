@@ -1,7 +1,7 @@
 import socket, subprocess, sys, time, re, random
 PORT = random.randint(30000,60000)
 p = subprocess.Popen(["xroar","-ui","null","-ao","null","-machine","cocous","-gdb","-gdb-port",str(PORT),
-    "-load-fd0","build/race.dsk","-type",'LOADM"RACE":EXEC\r'], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    "-load-fd0","build/RACER.DSK","-type",'LOADM"RACER":EXEC\r'], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 def cs(d): return sum(d.encode()) & 255
 for _ in range(50):
     try: s = socket.create_connection(("127.0.0.1", PORT)); break
