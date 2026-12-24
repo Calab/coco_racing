@@ -134,6 +134,7 @@ sd0     equ     $20D1
 sm      equ     $20D2
 tlat    equ     $20D3   ; object being projected: lateral position
 tkind   equ     $20D4   ;   and kind (0,1 car 2 rock 3 oil 4 post 5 sign)
+jturn   equ     $20D6   ; word  joystick turn rate
 tbase   equ     $20BC   ; word  sprite table of the object being drawn
 tslip   equ     $20BE   ; oil slick: frames of no steering
 tsdir   equ     $20BF   ; slide direction (signed px per frame)
@@ -155,8 +156,11 @@ tside   equ     $20BB   ; 0 = burst on the left of the car, 1 = right
 vcnt    equ     $2040   ; word vsync counter (NOVS test builds)
 
 TURN    equ     560     ; heading change per frame while steering (8.8 px)
+JDEAD   equ     4       ; joystick steering: ignored this close to centre (0..63, centre 32)
+JFULL   equ     24      ; this far past the dead zone gives the full turn rate
 ACC     equ     9
 TOPSPD  equ     800     ; shows as 160 on the speedometer
+STRAIGHT equ    TURN*2  ; how fast it straightens with no steering key held
 FRAMEVS equ     6       ; every frame lasts exactly this many 60Hz vsyncs
 BRK     equ     40
 
@@ -549,13 +553,26 @@ ReadJoy lda     <keys
         sta     $FF03
         jsr     JoyAxis
         ldb     <keys
-        cmpa    #22
-        bhs     rj1
-        orb     #1
-rj1     cmpa    #42
+        suba    #32             ; distance from centre; left or right
+        bmi     rjl
+        cmpa    #JDEAD
         bls     rj2
         orb     #2
-rj2     stb     <keys
+        bra     rjm
+rjl     nega
+        cmpa    #JDEAD
+        bls     rj2
+        orb     #1
+rjm     stb     <keys
+        suba    #JDEAD          ; turn rate grows from the edge of the dead zone
+        cmpa    #JFULL
+        bhs     rjf
+        ldb     #TURN/JFULL
+        mul
+        bra     rjs
+rjf     ldd     #TURN
+rjs     std     <jturn
+rj2
         lda     $FF01           ; Y axis: CA2 = 1
         ora     #8
         sta     $FF01
@@ -660,10 +677,14 @@ gr4     bls     gr0
         sta     <skid
         bra     gr5
 gr0     clr     <skid
-gr5     ldd     #TURN           ; a skidding car steers at half rate
-        tst     <skid
+gr5     ldd     #TURN           ; keyboard: always the full rate
+        tst     <ctl
+        beq     gr5a
+        ldd     <jturn          ; joystick: by how far the stick is pushed
+gr5a    tst     <skid           ; a skidding car steers at half rate
         beq     gr6
-        ldd     #TURN/2
+        lsra
+        rorb
 gr6     std     <turnv
         ldx     <heading
         ldd     <speed
@@ -759,7 +780,33 @@ up9a    ; ---- alpha = heading - roadDir ----
         ldd     <heading
         subd    <roadDir
         std     <alpha
-        lda     <alpha          ; limit how far the car can face off the road
+        lda     <keys           ; hands off the wheel: the car straightens out
+        anda    #3
+        bne     st9
+        lda     <tslip          ; but not while sliding on oil
+        bne     st9
+        ldd     <speed          ; or standing still
+        cmpd    #24
+        blo     st9
+        ldx     <line
+        ldb     TRKRAM,x
+        beq     st1
+        eorb    <alpha          ; in a bend, leave a car that is running wide: steer it back
+        bmi     st9
+st1     ldd     <alpha
+        beq     st9
+        bmi     st2
+        subd    #STRAIGHT
+        bpl     st3
+        ldd     #0
+        bra     st3
+st2     addd    #STRAIGHT
+        bmi     st3
+        ldd     #0
+st3     std     <alpha
+        addd    <roadDir
+        std     <heading
+st9     lda     <alpha          ; limit how far the car can face off the road
         cmpa    #44
         ble     ac1
         ldd     #44*256
