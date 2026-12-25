@@ -174,11 +174,6 @@ start   orcc    #$50
         lds     #$1FFF
         lda     #$20
         tfr     a,dp
-        ifndef  NOFAST
-        sta     $FFD7           ; SAM R0=1: address-dependent fast mode (try-out)
-        endc
-        jsr     InitSound
-        jsr     InitMount
         clr     <ctl
         lda     #1
         sta     <lapsel
@@ -186,6 +181,26 @@ start   orcc    #$50
         ifdef   TTRK
         lda     #TTRK
         sta     <trksel
+        endc
+        ldx     #reset          ; take over the RESET button: BASIC's reset code jumps
+        stx     >$0072          ; to the address in $72 when $71 holds $55 and the
+        lda     #$55            ; target starts with a NOP
+        sta     >$0071
+; ---- entered here again on every RESET (menu choices are kept) ----
+reset   nop
+        orcc    #$50
+        lds     #$1FFF
+        lda     #$20
+        tfr     a,dp
+        ifndef  NOFAST
+        sta     $FFD7           ; SAM R0=1: address-dependent fast mode (try-out)
+        endc
+        jsr     InitSound
+        jsr     InitMount
+        ifndef  TEST
+        ifndef  AUTOSTART
+        jsr     ColorCheck
+        endc
         endc
 restart orcc    #$50
         lds     #$1FFF
@@ -587,14 +602,11 @@ rj2
 rj3     cmpa    #42
         bls     rj4
         orb     #8              ; stick down = brake
-rj4     lda     $FF00           ; fire buttons (active low): 1 = accelerate, 2 = brake
+rj4     lda     $FF00           ; right fire button (active low) = accelerate
         bita    #1
         bne     rj5
         orb     #4
-rj5     bita    #2
-        bne     rj6
-        orb     #8
-rj6     stb     <keys
+rj5     stb     <keys
         lda     $FF01
         anda    #$F7            ; back to the DAC for sound
         sta     $FF01
@@ -1068,11 +1080,17 @@ lte     rts
 InitMount
         ldx     #MBASE
         ldu     #MOUNT
-        ldy     #640
+        lda     #20             ; 20 rows of 32 bytes, each stored twice side by side
+        sta     <ob
+im0     ldy     #16
 im1     ldd     ,x++
+        std     32,u
         std     ,u++
         leay    -1,y
         bne     im1
+        leau    32,u
+        dec     <ob
+        bne     im0
         ldx     #MOUNT
         ldu     #MOUNT+1280
         lda     #3
@@ -1234,6 +1252,51 @@ RNAMES  fcc     " GOLD"
         fcb     0
 
 ; ------------------------------------------------------------
+; The artifact colours can come up swapped, and RESET can change that. Show a screen
+; that should be blue and wait for ENTER; RESET comes back here through <reset>.
+ColorCheck
+        jsr     SoundOff
+        ldx     #PAGEA
+        ldd     #P_BLU*257
+cc1     std     ,x++
+        cmpx    #PAGEA+6144
+        bne     cc1
+        ldx     #CMSG0
+        ldu     #PAGEA+84*32+6  ; centred: one byte per letter
+        bsr     CalText
+        ldx     #CMSG1
+        ldu     #PAGEA+100*32+5
+        bsr     CalText
+        ldx     #PAGEA
+        jsr     SetPage
+        jsr     SetGfxMode
+cc2     jsr     Wait1VS         ; wait for release, then a fresh press
+        bsr     EnterDown
+        beq     cc2
+cc3     jsr     Wait1VS
+        bsr     EnterDown
+        bne     cc3
+        rts
+
+; Z set while ENTER is held
+EnterDown
+        lda     #$FE
+        sta     $FF02
+        lda     $FF00
+        bita    #$40
+        rts
+
+; X = glyph numbers ending in $FF, U = screen address
+CalText lda     ,x+
+        bmi     ct9
+        pshs    x
+        jsr     DrawDigit       ; leaves U 5 rows down
+        leau    -159,u          ; back up, one byte right
+        puls    x
+        bra     CalText
+ct9     rts
+
+; ------------------------------------------------------------
 ; Menu (text screen)
 Wait1VS lda     $FF02
 w1v     lda     $FF03
@@ -1266,8 +1329,18 @@ mcl     std     ,x++
         clr     <jarm           ; the stick has to prove itself again
         clr     <jcand
         clr     <jheld
-        lda     #1
-        sta     <mdr
+        clr     <mdr
+        jsr     DrawMenu
+        lda     #30             ; half a second before the menu takes input,
+        sta     <cnt
+mn0     jsr     Wait1VS
+        dec     <cnt
+        bne     mn0
+mn1     jsr     Wait1VS         ; then ENTER/SPACE/FIRE must be let go
+        jsr     ReadStart
+        lda     <keys
+        bita    #$10
+        bne     mn1
 mloop   tst     <mdr            ; redraw only when something changed (no tearing)
         beq     mw
         clr     <mdr
@@ -1417,42 +1490,49 @@ dmc     std     ,x++
         cmpx    #$0600
         bne     dmc
         ldx     #SLAPS
-        ldu     #$0400+9*32+11
+        ldu     #$0400+8*32+10
         jsr     Print
         ldx     #LAPCH
         ldb     <lapsel
         lda     b,x
         adda    #$40
-        sta     $0400+9*32+18
+        sta     $0400+8*32+17
         ldx     #STRK
-        ldu     #$0400+10*32+10
+        ldu     #$0400+9*32+9
         jsr     Print
         lda     <trksel
         ldb     #9
         mul
         ldx     #TNAMES
         abx
-        ldu     #$0400+10*32+18
+        ldu     #$0400+9*32+17
         jsr     Print
         lda     <msel
         ldb     #32
         mul
-        addd    #$0400+9*32+5
+        addd    #$0400+8*32+6
         tfr     d,x
         lda     #$7E            ; '>'
         sta     ,x
         ldx     #SH1
-        ldu     #$0400+12*32+4
+        ldu     #$0400+11*32+0
         jsr     Print
         ldx     #SH2
-        ldu     #$0400+13*32+4
+        ldu     #$0400+12*32+0
         jsr     Print
         ldx     #SH3
-        ldu     #$0400+14*32+3
+        ldu     #$0400+13*32+2
         jsr     Print
         ldx     #SH4
-        ldu     #$0400+15*32+3
+        ldu     #$0400+15*32+4
         jsr     Print
+        ldx     #$0400+15*32+4  ; last line in inverse characters
+        ldb     #22
+dmi     lda     ,x
+        anda    #$3F
+        sta     ,x+
+        decb
+        bne     dmi
         rts
 
 STITLE  fcc     "COCO RACER"
@@ -1461,13 +1541,13 @@ SLAPS   fcc     "LAPS"
         fcb     0
 STRK    fcc     "TRACK"
         fcb     0
-SH1     fcc     "UP/DOWN  CHOOSE"
+SH1     fcc     "KEYBOARD: ARROWS OR IJKL"
         fcb     0
-SH2     fcc     "LEFT/RIGHT  CHANGE"
+SH2     fcc     "JOYSTICK: STEER, ACCEL & BRAKE"
         fcb     0
-SH3     fcc     "ENTER  KEYBOARD RACE"
+SH3     fcc     "BUTTON: ACCEL"
         fcb     0
-SH4     fcc     "FIRE   JOYSTICK RACE"
+SH4     fcc     "ENTER OR FIRE TO BEGIN"
         fcb     0
 LAPCH   fcc     "135"
 LAPV    fcb     1,3,5
@@ -1495,6 +1575,28 @@ ds1     pshs    d,x,y,u
         dec     <cnt
         bne     ds1
         lds     <savS
+; ---- clouds: static, painted with the sky ----
+        ldy     #CLOUDTB
+        lda     #NCLOUD
+        sta     <cnt
+skc1     ldu     <bufDraw
+        ldd     ,y++            ; screen offset
+        leau    d,u
+        ldd     ,y++            ; A = bytes wide, B = rows
+        std     <cw16
+        ldx     ,y++
+skc2     lda     <cw16
+        pshs    u
+skc3     ldb     ,x+
+        stb     ,u+
+        deca
+        bne     skc3
+        puls    u
+        leau    32,u
+        dec     <cw16+1
+        bne     skc2
+        dec     <cnt
+        bne     skc1
         rts
 
 DrawMount
@@ -2751,4 +2853,8 @@ dr9     leax    12,x
         rts
 
         include "../build/data.inc"
+progend
+        ifgt    progend-PAGEA
+        error   "program and data run into the screen pages"
+        endc
         end     start

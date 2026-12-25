@@ -77,13 +77,34 @@ mount = []
 for s in range(1):                      # only the unshifted copy is stored; the game derives the rest
     for r in range(MH):
         row = []
-        for b in range(64):
+        for b in range(32):             # one 128px period; InitMount doubles it
             v = 0
             for p in range(4):
                 v = (v << 2) | pix(b * 4 + p + s, r)
             row.append(v)
         mount += row
 fcb("MBASE", mount, 32)
+
+# ---------------- static clouds: assets/cloud_N.txt (W white, . sky), any width in steps of 4 ----------------
+# (file, colour-pixel x (step of 4), screen row)
+CLOUDS = [("cloud_0.txt", 16, 30), ("cloud_1.txt", 84, 48)]
+tbl = []
+for i, (fn, x, y) in enumerate(CLOUDS):
+    rows = [l for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', fn)).read().split('\n') if l != '']
+    w = len(rows[0])
+    assert w % 4 == 0 and x % 4 == 0 and x + w <= 128 and all(len(r) == w and set(r) <= set('W.') for r in rows), "bad cloud " + fn
+    data = []
+    for r in rows:
+        for b in range(w // 4):
+            v = 0
+            for p in range(4):
+                v = (v << 2) | (CWHT if r[b * 4 + p] == 'W' else CBLU)
+            data.append(v)
+    fcb("CLD%d" % i, data, 16)
+    tbl.append("        fdb %d\n        fcb %d,%d\n        fdb CLD%d" % (y * 32 + x // 4, w // 4, len(rows), i))
+out.append(f"NCLOUD   equ {len(CLOUDS)}")
+out.append("CLOUDTB\n" + "\n".join(tbl))
+
 
 # ---------------- car sprites: loaded from assets/car_0..6.txt ----------------
 # 7 frames, 24 x 20 px each (6 colour-pixel bytes wide): 0 = hard left ... 3 = straight ... 6 = hard right.
@@ -238,6 +259,15 @@ fcb("DTAB", dt, 16)
 FONT3 = ["111101101101111","010110010010111","111001111100111","111001111001111","101101111001001",
          "111100111001111","111100111101111","111001001001001","111101111101111","111101111001111"]
 FONT3 += ["0" * 15, "000010000010000", "001001010100100"]    # 10 blank, 11 colon, 12 slash
+# letters for the colour-check message, glyph 13 onwards
+LETTERS = {'A':"010101111101101", 'B':"110101110101110", 'D':"110101101101110", 'E':"111100110100111",
+           'H':"101101111101101", 'L':"100100100100111", 'N':"110101101101101", 'P':"110101110100100",
+           'R':"110101110101101", 'S':"011100010001110", 'T':"111010010010010", 'U':"101101101101111",
+           'W':"101101111111101"}
+GLYPH = {' ': 10}
+for c, bits in LETTERS.items():
+    GLYPH[c] = len(FONT3)
+    FONT3.append(bits)
 font = []
 for gl in FONT3:
     for r in range(5):
@@ -247,6 +277,8 @@ for gl in FONT3:
             v = (v << 2) | (CWHT if on else CBLU)
         font.append(v)
 fcb("FONT", font, 5)
+for i, text in enumerate(("PRESS RESET WHEN RED", "PRESS ENTER WHEN BLUE")):
+    fcb("CMSG%d" % i, [GLYPH[c] for c in text] + [0xFF], 24)     # glyph numbers, $FF ends
 
 # ---------------- tracks ----------------
 # (length in lines, curve) ; curve units: roughly 8 ~ gentle bend.  Sum(len*curve) must be 0.

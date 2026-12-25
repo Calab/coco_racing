@@ -25,6 +25,12 @@ Download the disk image from `build/RACER.DSK`. Mount it in your drive or emulat
 LOADM"RACER":EXEC
 ```
 
+### Colour check
+
+The red and blue on a Color Computer can come up swapped, so the game starts with a full blue screen. If it looks red, press the RESET button until it turns blue, then press Enter.
+
+While the game is loaded, RESET always brings you back to this screen. Turn the computer off to leave the game.
+
 ### Menu
 
 | Action | Keyboard | Right joystick |
@@ -39,8 +45,8 @@ How you start decides how you drive: press Enter or Space to race with the keybo
 
 | Action | Keyboard | Right joystick |
 | --- | --- | --- |
-| Accelerate | Up arrow or I | Push up, or button 1 |
-| Brake | Down arrow or K | Pull down, or button 2 |
+| Accelerate | Up arrow or I | Push up, or the button |
+| Brake | Down arrow or K | Pull down |
 | Steer | Left / Right arrows, or J / L | Push left or right (further turns faster) |
 | Back to the menu | Break | |
 
